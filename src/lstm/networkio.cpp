@@ -662,6 +662,12 @@ void NetworkIO::WriteTimeStep(int t, const TFloat *input) {
 void NetworkIO::WriteTimeStepPart(int t, int offset, int num_features, const TFloat *input) {
   if (int_mode_) {
     int8_t *line = i_[t] + offset;
+#if defined(TESS_SVE_FUNCS)
+    if (SIMDDetect::IsSVEAvailable()) {
+      QuantizeInt8SVE(input, num_features, line);
+      return;
+    }
+#endif
     for (int i = 0; i < num_features; ++i) {
       line[i] = ClipToRange<int>(IntCastRounded(input[i] * INT8_MAX), -INT8_MAX, INT8_MAX);
     }

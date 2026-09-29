@@ -63,6 +63,10 @@ public:
   static inline bool IsNEONAvailable() {
     return detector.neon_available_;
   }
+  // Returns true if SVE is available on this system (aarch64 only).
+  static inline bool IsSVEAvailable() {
+    return detector.sve_available_;
+  }
   // Returns true if RVV is available on this system.
   static inline bool IsRVVAvailable() {
     return detector.rvv_available_;
@@ -90,6 +94,10 @@ private:
   static TESS_API bool sse_available_;
   // If true, then NEON has been detected.
   static TESS_API bool neon_available_;
+  // If true, then the aarch64 dot-product extension (SDOT) has been detected.
+  static TESS_API bool dotprod_available_;
+  // If true, then SVE has been detected (aarch64 only).
+  static TESS_API bool sve_available_;
   // If true, then RVV has been detected.
   static TESS_API bool rvv_available_;
 };

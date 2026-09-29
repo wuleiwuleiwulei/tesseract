@@ -66,6 +66,22 @@
 
 namespace tesseract {
 
+// Number of OpenMP threads used for the per-timestep gate products in
+// LSTM::Forward. Part of the aarch64 optimization set: with the SDOT int8
+// kernel one gate product takes only a few microseconds, so forking and joining
+// an OpenMP team on every timestep costs more than running the gates serially.
+// It is enabled only together with that kernel (so TESSERACT_ARM_OPT=0 or
+// DOTPRODUCT=neon also restore the parallel gates); other platforms and kernels
+// keep GFS threads, i.e. upstream behavior.
+static inline int ForwardGateThreads(bool int_mode) {
+#if defined(__aarch64__)
+  if (int_mode && IntSimdMatrix::intSimdMatrix == &IntSimdMatrix::intSimdMatrixNEONDOT) {
+    return 1;
+  }
+#endif
+  return LSTM::GFS;
+}
+
 // Max absolute value of state_. It is reasonably high to enable the state
 // to count things.
 const TFloat kStateClip = 100.0;
@@ -372,7 +388,7 @@ void LSTM::Forward(bool debug, const NetworkIO &input, const TransposedArray *in
       source_.ReadTimeStep(t, curr_input);
     }
     // Matrix multiply the inputs with the source.
-    PARALLEL_IF_OPENMP(GFS)
+    PARALLEL_IF_OPENMP(ForwardGateThreads(source_.int_mode()))
     // It looks inefficient to create the threads on each t iteration, but the
     // alternative of putting the parallel outside the t loop, a single around
     // the t-loop and then tasks in place of the sections is a *lot* slower.

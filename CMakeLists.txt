@@ -771,6 +771,17 @@ endif(HAVE_SSE4_1)
 if(HAVE_NEON)
   list(APPEND arch_files_opt src/arch/dotproductneon.cpp
        src/arch/intsimdmatrixneon.cpp)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64.*|AARCH64.*")
+    # SDOT kernel: only this file needs the dot-product extension; it is
+    # selected at runtime (HWCAP_ASIMDDP), so the library still runs on armv8.0.
+    list(APPEND arch_files_opt src/arch/intsimdmatrixneondot.cpp)
+    set_source_files_properties(src/arch/intsimdmatrixneondot.cpp
+      PROPERTIES COMPILE_FLAGS "-march=armv8.2-a+dotprod")
+    # SVE activation / quantization kernels, selected at runtime (HWCAP_SVE).
+    list(APPEND arch_files_opt src/arch/functionssve.cpp)
+    set_source_files_properties(src/arch/functionssve.cpp
+      PROPERTIES COMPILE_FLAGS "-march=armv8.2-a+sve")
+  endif()
   if(NEON_COMPILE_FLAGS)
     set_source_files_properties(
       src/arch/dotproductneon.cpp src/arch/intsimdmatrixneon.cpp

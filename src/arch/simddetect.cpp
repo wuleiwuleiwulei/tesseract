@@ -20,6 +20,8 @@
 #endif
 #include <numeric> // for std::inner_product
 #include "dotproduct.h"
+
+#include <cstring> // for strcmp
 #include "intsimdmatrix.h" // for IntSimdMatrix
 #include "params.h"        // for STRING_VAR
 #include "simddetect.h"
@@ -51,6 +53,11 @@
 #  elif defined(_WIN32)
 #    include <intrin.h>
 #  endif
+#endif
+
+#if defined(__aarch64__) && defined(__linux__)
+#  include <asm/hwcap.h>
+#  include <sys/auxv.h>
 #endif
 
 #if defined(HAVE_NEON) && !defined(__aarch64__)
@@ -92,6 +99,10 @@ SIMDDetect SIMDDetect::detector;
 #if defined(__aarch64__)
 // ARMv8 always has NEON.
 bool SIMDDetect::neon_available_ = true;
+// Armv8.2 dot-product extension (SDOT), detected at runtime.
+bool SIMDDetect::dotprod_available_ = false;
+// SVE, detected at runtime.
+bool SIMDDetect::sve_available_ = false;
 #elif defined(HAVE_NEON)
 // If true, then Neon has been detected.
 bool SIMDDetect::neon_available_;
@@ -250,6 +261,27 @@ SIMDDetect::SIMDDetect() {
 #  endif
 #endif
 
+#if defined(__aarch64__) && defined(__linux__) && defined(HWCAP_ASIMDDP)
+  dotprod_available_ = (getauxval(AT_HWCAP) & HWCAP_ASIMDDP) != 0;
+#endif
+#if defined(__aarch64__) && defined(__linux__) && defined(HWCAP_SVE)
+  sve_available_ = (getauxval(AT_HWCAP) & HWCAP_SVE) != 0;
+  if (getenv("TESSERACT_NO_SVE") != nullptr) {
+    sve_available_ = false;
+  }
+#endif
+#if defined(__aarch64__)
+  // aarch64 optimization set (SDOT int8 kernel, SVE activation/quantization
+  // kernels, serial LSTM gates). TESSERACT_ARM_OPT=0 turns all of it off.
+  {
+    const char *arm_opt = getenv("TESSERACT_ARM_OPT");
+    if (arm_opt != nullptr && strcmp(arm_opt, "0") == 0) {
+      dotprod_available_ = false;
+      sve_available_ = false;
+    }
+  }
+#endif
+
   // Select code for calculation of dot product based on autodetection.
   if (false) {
     // This is a dummy to support conditional compilation.
@@ -275,8 +307,13 @@ SIMDDetect::SIMDDetect() {
 #endif
 #if defined(HAVE_NEON) || defined(__aarch64__)
   } else if (neon_available_) {
-    // NEON detected.
+    // NEON detected. Prefer the SDOT kernel for 8-bit matrices when available.
+#  if defined(__aarch64__)
+    SetDotProduct(DotProductNEON, dotprod_available_ ? &IntSimdMatrix::intSimdMatrixNEONDOT
+                                                     : &IntSimdMatrix::intSimdMatrixNEON);
+#  else
     SetDotProduct(DotProductNEON, &IntSimdMatrix::intSimdMatrixNEON);
+#  endif
 #endif
 #if defined(HAVE_RVV)
   } else if (rvv_available_) {
@@ -339,6 +376,12 @@ void SIMDDetect::Update() {
     // NEON selected by config variable.
     SetDotProduct(DotProductNEON, &IntSimdMatrix::intSimdMatrixNEON);
     dotproduct_method = "neon";
+#endif
+#if defined(__aarch64__)
+  } else if (dotproduct == "neondot" && dotprod_available_) {
+    // NEON with SDOT selected by config variable.
+    SetDotProduct(DotProductNEON, &IntSimdMatrix::intSimdMatrixNEONDOT);
+    dotproduct_method = "neondot";
 #endif
   } else if (dotproduct == "std::inner_product") {
     // std::inner_product selected by config variable.
